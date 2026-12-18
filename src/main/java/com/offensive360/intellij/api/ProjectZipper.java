@@ -68,11 +68,17 @@ public class ProjectZipper {
      * Zip a project directory to a temporary file on disk.
      * The caller is responsible for deleting the returned file when done.
      *
+     * Symbolic links are never packed and never followed, and nothing whose real path
+     * lies outside the project directory is packed.
+     *
      * @param projectDir root directory to zip
      * @return a temporary {@link File} containing the zip archive
      * @throws IOException on I/O errors
      */
     public static File zipProjectToFile(File projectDir) throws IOException {
+        // Real path of the directory being packed; every packed file must lie inside it.
+        final Path root = projectDir.toPath().toRealPath();
+
         File tempFile = File.createTempFile("o360_scan_", ".zip");
         tempFile.deleteOnExit(); // safety net
 
@@ -80,11 +86,16 @@ public class ProjectZipper {
              BufferedOutputStream bos = new BufferedOutputStream(fos, 64 * 1024);
              ZipOutputStream zipOut = new ZipOutputStream(bos)) {
 
-            Files.walkFileTree(projectDir.toPath(), new SimpleFileVisitor<Path>() {
+            Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                     String folderName = dir.getFileName().toString();
                     if (isExcludedFolder(folderName)) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    // A folder that leads out of the project (a Windows junction, for example)
+                    // is not entered.
+                    if (!isInsideRoot(root, dir)) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
                     return FileVisitResult.CONTINUE;
@@ -92,6 +103,12 @@ public class ProjectZipper {
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    // Symbolic links are left out. The walk does not follow links, so a link
+                    // to a folder arrives here too and is left out the same way.
+                    if (attrs.isSymbolicLink() || !isInsideRoot(root, file)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+
                     String fileName = file.getFileName().toString();
                     String extension = getFileExtension(file);
 
@@ -109,7 +126,7 @@ public class ProjectZipper {
                         // best-effort size check
                     }
 
-                    Path relPath = projectDir.toPath().relativize(file);
+                    Path relPath = root.relativize(file);
                     ZipEntry entry = new ZipEntry(relPath.toString().replace("\\", "/"));
                     zipOut.putNextEntry(entry);
                     Files.copy(file, zipOut);
@@ -139,6 +156,18 @@ public class ProjectZipper {
             return Files.readAllBytes(tempFile.toPath());
         } finally {
             tempFile.delete();
+        }
+    }
+
+    /**
+     * True if the real path of the given file or folder lies inside the directory being packed.
+     * {@code root} must be a real path itself.
+     */
+    private static boolean isInsideRoot(Path root, Path path) {
+        try {
+            return path.toRealPath().startsWith(root);
+        } catch (IOException e) {
+            return false;
         }
     }
 

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.offensive360"
-version = "1.1.18"
+version = "1.1.19"
 
 repositories {
     mavenCentral()
@@ -13,6 +13,7 @@ repositories {
 dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.10.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 intellij {
